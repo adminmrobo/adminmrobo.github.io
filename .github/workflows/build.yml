@@ -1,0 +1,85 @@
+name: 해설 목록·사이트맵 만들기
+
+on:
+  schedule:
+    # 15분마다 원본(ahnboat_lab_cover_status)의 최신 커밋을 확인해, 바뀌었을 때만 다시 만든다.
+    - cron: "11,26,41,56 * * * *"
+    # 하루 한 번은 원본이 그대로여도 다시 만든다(뒤늦게 열린 페이지·닫힌 페이지 반영). 한국 시간 새벽 5시 33분.
+    - cron: "33 20 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "google_verification.txt", ".github/workflows/build.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: site-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: 원본의 최신 커밋 확인
+        id: src
+        run: |
+          sha=$(git ls-remote https://github.com/adminmrobo/ahnboat_lab_cover_status.git refs/heads/main | cut -f1)
+          [ -n "$sha" ] || { echo "원본을 읽지 못함"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: 이 원본으로 이미 만들었는지 확인
+        id: seen
+        if: github.event.schedule == '11,26,41,56 * * * *'
+        uses: actions/cache/restore@v4
+        with:
+          path: .site_src
+          key: site-src-${{ steps.src.outputs.sha }}
+          lookup-only: true
+
+      - uses: actions/checkout@v4
+        if: steps.seen.outputs.cache-hit != 'true'
+
+      - name: 확인한 바로 그 원본 커밋 받기
+        if: steps.seen.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: adminmrobo/ahnboat_lab_cover_status
+          ref: ${{ steps.src.outputs.sha }}
+          path: _src
+          sparse-checkout: data
+
+      - name: 첫 페이지·사이트맵 만들기
+        if: steps.seen.outputs.cache-hit != 'true'
+        run: python3 scripts/build_site.py _src
+
+      - name: 바뀐 것이 있으면 커밋
+        if: steps.seen.outputs.cache-hit != 'true'
+        run: |
+          git config user.name "adminmrobo"
+          git config user.email "adminmrobo@users.noreply.github.com"
+          git add index.html sitemap.xml robots.txt
+          if git diff --cached --quiet; then
+            echo "바뀐 것 없음"
+          else
+            git commit -m "해설 목록·사이트맵 갱신 $(TZ=Asia/Seoul date +%F)"
+            for i in 1 2 3; do
+              git push && break
+              [ $i = 3 ] && exit 1
+              git pull -q --rebase origin main || exit 1
+              sleep $((i * 5))
+            done
+          fi
+
+      - name: 이 원본으로 만들었다고 기록
+        if: steps.seen.outputs.cache-hit != 'true'
+        run: mkdir -p .site_src && echo "${{ steps.src.outputs.sha }}" > .site_src/sha
+
+      - uses: actions/cache/save@v4
+        if: steps.seen.outputs.cache-hit != 'true'
+        continue-on-error: true
+        with:
+          path: .site_src
+          key: site-src-${{ steps.src.outputs.sha }}

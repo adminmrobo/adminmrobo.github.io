@@ -2,7 +2,7 @@
 """첫 페이지(index.html)·sitemap.xml·robots.txt를 다시 만든다.
 사용: python3 scripts/build_site.py <ahnboat_lab_cover_status 폴더>
 목록에 있는 주소를 실제로 열어 보고, 열리고 색인이 허용된 한국어 원본 페이지만 사이트맵에 넣는다."""
-import concurrent.futures as cf, html, json, os, re, subprocess, sys
+import concurrent.futures as cf, html, json, os, re, subprocess, sys, time
 from urllib.parse import urljoin, urlsplit
 BASE = "https://adminmrobo.github.io/"
 SRC = sys.argv[1]
@@ -23,7 +23,8 @@ def fetch(u):
     for _ in range(3):
         p = subprocess.run(["curl", "-s", "-L", "-m", "60", "-w", "\n%{http_code}", u], capture_output=True)
         body, _, code = p.stdout.decode("utf-8", "replace").rpartition("\n")
-        if code == "200" or code == "404": break
+        if code in ("200", "404"): break
+        time.sleep(3)
     r = {"u": u, "code": code, "noindex": False, "refresh": "", "canon": ""}
     for t in re.findall(r"<(?:meta|link)\b[^>]*>", re.sub(r"<script\b.*?</script>|<!--.*?-->", "", body, flags=re.S | re.I), re.I):
         if attr(t, "name").lower() in ("robots", "googlebot") and "noindex" in attr(t, "content").lower(): r["noindex"] = True
@@ -52,6 +53,8 @@ def why(r):
     return ""
 good = sorted(u for u, r in seen.items() if not why(r))
 bad = [(why(r), u) for u, r in sorted(seen.items()) if why(r)]
+flaky = [u for u, r in seen.items() if r["code"] not in ("200", "404")]
+if len(flaky) > 5: sys.exit(f"일시 오류로 열지 못한 주소가 {len(flaky)}개라 중단(지금 올라간 목록을 지킨다)")
 if len(good) < 200: sys.exit(f"정상 주소가 {len(good)}개뿐이라 중단")
 
 esc = lambda s: html.escape(s, quote=True)
