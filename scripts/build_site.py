@@ -38,6 +38,12 @@ items = [i for i in cat["items"] if i["site_url"].startswith(BASE)]
 repos = {urlsplit(i["site_url"]).path.split("/")[1] for i in items}
 todo = {norm(i["site_url"]) for i in items}
 todo |= {norm(p["url"]) for p in ont["pages"] if p["url"].startswith(BASE) and urlsplit(p["url"]).path.split("/")[1] in repos}
+# 온톨로지 수집에서 잠깐 빠진 페이지가 사이트맵에서도 사라지지 않게, 지난 사이트맵의 주소도 다시 확인한다.
+# 실제로 닫힌 페이지(404)나 목록에서 내린 저장소의 페이지는 아래 점검에서 빠진다.
+prev = f"{OUT}/sitemap.xml"
+if os.path.exists(prev):
+    old = {html.unescape(u) for u in re.findall(r"<loc>(.*?)</loc>", open(prev, encoding="utf-8").read())}
+    todo |= {norm(u) for u in old if u.startswith(BASE) and u != BASE and urlsplit(u).path.split("/")[1] in repos}
 seen = {}
 while todo:
     with cf.ThreadPoolExecutor(16) as ex:
